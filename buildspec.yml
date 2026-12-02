@@ -1,0 +1,27 @@
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - echo Logging in to Amazon ECR...
+      - test -n "$ECR_URI" || (echo "ECR_URI environment variable is required" && exit 1)
+      - ECR_REGISTRY="${ECR_URI%%/*}"
+      - IMAGE_TAG="${CODEBUILD_RESOLVED_SOURCE_VERSION:0:7}"
+      - if [ -z "$IMAGE_TAG" ]; then IMAGE_TAG="build-${CODEBUILD_BUILD_NUMBER}"; fi
+      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+  build:
+    commands:
+      - echo Running Maven tests...
+      - mvn -B clean test
+      - echo Building Docker image...
+      - docker build -t "$ECR_URI:$IMAGE_TAG" .
+      - docker tag "$ECR_URI:$IMAGE_TAG" "$ECR_URI:latest"
+  post_build:
+    commands:
+      - docker push "$ECR_URI:$IMAGE_TAG"
+      - docker push "$ECR_URI:latest"
+      - printf '[{"name":"employee-api","imageUri":"%s"}]' "$ECR_URI:$IMAGE_TAG" > imagedefinitions.json
+
+artifacts:
+  files:
+    - imagedefinitions.json
